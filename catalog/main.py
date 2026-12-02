@@ -5,26 +5,17 @@ RABBITMQ_HOST = os.getenv('RABBITMQ_HOST', 'localhost')
 RABBITMQ_USER = os.getenv('RABBITMQ_DEFAULT_USER', 'guest')
 RABBITMQ_PASS = os.getenv('RABBITMQ_DEFAULT_PASS', 'guest')
 
-# Next film ID
-movie_id_sequence = 1
-
 
 def process_new_movie(ch, method, properties, body):
-    global movie_id_sequence
-
     movie_data = json.loads(body)
-   
-    # Database insert imitation
-    assigned_id = movie_id_sequence
-    movie_id_sequence += 1
-    
-    print(f"\nMovie saved to database: ID={assigned_id}, title='{movie_data['title']}'")
+
+    print(f"\nMovie received: title='{movie_data.get('title', 'Unknown')}'")
 
     transcode_task = {
-        'movie_id': assigned_id,
-        'title': movie_data['title'],
-        'duration': movie_data['duration'],
-        'resolution': movie_data['resolution']
+        'title': movie_data.get('title', 'Unknown'),
+        'duration': movie_data.get('duration', 0),
+        'resolution': movie_data.get('resolution', ''),
+        'codec': movie_data.get('codec', '')
     }
 
     ch.queue_declare(queue='movies.transcode', durable=True)
@@ -35,7 +26,7 @@ def process_new_movie(ch, method, properties, body):
         properties=pika.BasicProperties(delivery_mode=pika.DeliveryMode.Persistent)
     )
 
-    print(f'Transcoding task for movie #{assigned_id} published to queue.')
+    print(f"Transcoding task for movie '{transcode_task['title']}' published to queue.")
 
     ch.basic_ack(delivery_tag=method.delivery_tag)
 
