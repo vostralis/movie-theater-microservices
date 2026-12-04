@@ -1,0 +1,317 @@
+asyncapi: '3.0.0'
+info:
+  title: Media Processor
+  version: '1.0.0'
+  description: Media processor transcode worker and task query responder.
+
+defaultContentType: application/json
+
+servers:
+  local:
+    host: 'localhost:5672'
+    protocol: amqp
+    protocolVersion: '0-9-1'
+  docker:
+    host: 'rabbitmq:5672'
+    protocol: amqp
+    protocolVersion: '0-9-1'
+
+channels:
+  moviesTranscode:
+    address: movies.transcode
+    messages:
+      TranscodeCommand:
+        $ref: '#/components/messages/TranscodeCommand'
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          durable: true
+
+  moviesResults:
+    address: movies.results
+    messages:
+      TranscodeResultEvent:
+        $ref: '#/components/messages/TranscodeResultEvent'
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          durable: true
+
+  mediaRequests:
+    address: media.requests
+    messages:
+      TaskListQuery:
+        $ref: '#/components/messages/TaskListQuery'
+      TaskStatusQuery:
+        $ref: '#/components/messages/TaskStatusQuery'
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          durable: true
+
+  mediaReplies:
+    messages:
+      TaskListReply:
+        $ref: '#/components/messages/TaskListReply'
+      TaskStatusReply:
+        $ref: '#/components/messages/TaskStatusReply'
+      MediaErrorReply:
+        $ref: '#/components/messages/MediaErrorReply'
+
+operations:
+  receiveTranscodeCommand:
+    action: receive
+    channel:
+      $ref: '#/channels/moviesTranscode'
+    messages:
+      - $ref: '#/channels/moviesTranscode/messages/TranscodeCommand'
+
+  sendTranscodeResult:
+    action: send
+    channel:
+      $ref: '#/channels/moviesResults'
+    messages:
+      - $ref: '#/channels/moviesResults/messages/TranscodeResultEvent'
+
+  receiveTaskListQuery:
+    action: receive
+    channel:
+      $ref: '#/channels/mediaRequests'
+    messages:
+      - $ref: '#/channels/mediaRequests/messages/TaskListQuery'
+    reply:
+      address:
+        location: '$message.payload#/reply_to'
+      channel:
+        $ref: '#/channels/mediaReplies'
+      messages:
+        - $ref: '#/channels/mediaReplies/messages/TaskListReply'
+        - $ref: '#/channels/mediaReplies/messages/MediaErrorReply'
+
+  receiveTaskStatusQuery:
+    action: receive
+    channel:
+      $ref: '#/channels/mediaRequests'
+    messages:
+      - $ref: '#/channels/mediaRequests/messages/TaskStatusQuery'
+    reply:
+      address:
+        location: '$message.payload#/reply_to'
+      channel:
+        $ref: '#/channels/mediaReplies'
+      messages:
+        - $ref: '#/channels/mediaReplies/messages/TaskStatusReply'
+        - $ref: '#/channels/mediaReplies/messages/MediaErrorReply'
+
+components:
+  messages:
+    TranscodeCommand:
+      name: TranscodeCommand
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/TranscodeCommandPayload'
+
+    TranscodeResultEvent:
+      name: TranscodeResultEvent
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/TranscodeResultPayload'
+
+    TaskListQuery:
+      name: TaskListQuery
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/TaskListQueryPayload'
+
+    TaskListReply:
+      name: TaskListReply
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/TaskListReplyPayload'
+
+    TaskStatusQuery:
+      name: TaskStatusQuery
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/TaskStatusQueryPayload'
+
+    TaskStatusReply:
+      name: TaskStatusReply
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/TaskStatusReplyPayload'
+
+    MediaErrorReply:
+      name: MediaErrorReply
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/ErrorPayload'
+
+  schemas:
+    ErrorPayload:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+      properties:
+        error:
+          type: string
+
+    TranscodeCommandPayload:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+        - duration
+        - resolution
+        - codec
+      properties:
+        title:
+          type: string
+        duration:
+          type: integer
+        resolution:
+          type: string
+        codec:
+          type: string
+
+    TranscodeResultPayload:
+      type: object
+      additionalProperties: false
+      required:
+        - movie_id
+        - title
+        - duration
+        - resolution
+        - status
+        - error_reason
+        - codec
+        - output_resolutions
+      properties:
+        movie_id:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+        title:
+          type: string
+        duration:
+          type: integer
+        resolution:
+          type: string
+        status:
+          type: string
+          enum:
+            - COMPLETED
+            - REJECTED
+        error_reason:
+          type:
+            - string
+            - 'null'
+        codec:
+          type: string
+        output_resolutions:
+          type: array
+          items:
+            type: string
+
+    ReplyToField:
+      type: string
+
+    TaskListQueryPayload:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - reply_to
+      properties:
+        type:
+          type: string
+          enum:
+            - task_list
+        reply_to:
+          $ref: '#/components/schemas/ReplyToField'
+
+    TaskSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - movie_id
+        - title
+        - duration
+        - resolution
+        - codec
+        - output_resolutions
+      properties:
+        movie_id:
+          type: integer
+        title:
+          type: string
+        duration:
+          type: integer
+        resolution:
+          type: string
+        codec:
+          type: string
+        output_resolutions:
+          type: array
+          items:
+            type: string
+
+    TaskListReplyPayload:
+      type: object
+      additionalProperties: false
+      required:
+        - tasks
+      properties:
+        tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskSummary'
+
+    TaskStatusQueryPayload:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - reply_to
+        - movie_id
+      properties:
+        type:
+          type: string
+          enum:
+            - task_status
+        reply_to:
+          $ref: '#/components/schemas/ReplyToField'
+        movie_id:
+          type: integer
+          minimum: 1
+
+    TaskStatusReplyPayload:
+      type: object
+      additionalProperties: false
+      required:
+        - found
+        - task
+      properties:
+        found:
+          type: boolean
+        task:
+          oneOf:
+            - $ref: '#/components/schemas/TaskSummary'
+            - type: 'null'
+
+  x-services:
+    MediaProcessor:
+      description: Transcode worker and task-query responder.
+      operations:
+        - $ref: '#/operations/receiveTranscodeCommand'
+        - $ref: '#/operations/sendTranscodeResult'
+        - $ref: '#/operations/receiveTaskListQuery'
+        - $ref: '#/operations/receiveTaskStatusQuery'
+      x-actions:
+        - media-queries:
+            description: Answers task list and task status queries forwarded by gateway.

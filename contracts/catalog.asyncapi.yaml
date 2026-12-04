@@ -1,0 +1,280 @@
+asyncapi: '3.0.0'
+info:
+  title: Catalog
+  version: '1.0.0'
+  description: Catalog upload router and format metadata provider.
+
+defaultContentType: application/json
+
+servers:
+  local:
+    host: 'localhost:5672'
+    protocol: amqp
+    protocolVersion: '0-9-1'
+  docker:
+    host: 'rabbitmq:5672'
+    protocol: amqp
+    protocolVersion: '0-9-1'
+
+channels:
+  moviesNew:
+    address: movies.new
+    messages:
+      MovieUploadCommand:
+        $ref: '#/components/messages/MovieUploadCommand'
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          durable: true
+
+  moviesTranscode:
+    address: movies.transcode
+    messages:
+      TranscodeCommand:
+        $ref: '#/components/messages/TranscodeCommand'
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          durable: true
+
+  catalogRequests:
+    address: catalog.requests
+    messages:
+      CatalogCodecsQuery:
+        $ref: '#/components/messages/CatalogCodecsQuery'
+      CatalogResolutionsQuery:
+        $ref: '#/components/messages/CatalogResolutionsQuery'
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          durable: true
+
+  catalogReplies:
+    messages:
+      CatalogCodecsReply:
+        $ref: '#/components/messages/CatalogCodecsReply'
+      CatalogResolutionsReply:
+        $ref: '#/components/messages/CatalogResolutionsReply'
+      CatalogErrorReply:
+        $ref: '#/components/messages/CatalogErrorReply'
+
+operations:
+  receiveMovieUpload:
+    action: receive
+    channel:
+      $ref: '#/channels/moviesNew'
+    messages:
+      - $ref: '#/channels/moviesNew/messages/MovieUploadCommand'
+
+  sendTranscodeCommand:
+    action: send
+    channel:
+      $ref: '#/channels/moviesTranscode'
+    messages:
+      - $ref: '#/channels/moviesTranscode/messages/TranscodeCommand'
+
+  receiveCatalogCodecsQuery:
+    action: receive
+    channel:
+      $ref: '#/channels/catalogRequests'
+    messages:
+      - $ref: '#/channels/catalogRequests/messages/CatalogCodecsQuery'
+    reply:
+      address:
+        location: '$message.payload#/reply_to'
+      channel:
+        $ref: '#/channels/catalogReplies'
+      messages:
+        - $ref: '#/channels/catalogReplies/messages/CatalogCodecsReply'
+        - $ref: '#/channels/catalogReplies/messages/CatalogErrorReply'
+
+  receiveCatalogResolutionsQuery:
+    action: receive
+    channel:
+      $ref: '#/channels/catalogRequests'
+    messages:
+      - $ref: '#/channels/catalogRequests/messages/CatalogResolutionsQuery'
+    reply:
+      address:
+        location: '$message.payload#/reply_to'
+      channel:
+        $ref: '#/channels/catalogReplies'
+      messages:
+        - $ref: '#/channels/catalogReplies/messages/CatalogResolutionsReply'
+        - $ref: '#/channels/catalogReplies/messages/CatalogErrorReply'
+
+components:
+  messages:
+    MovieUploadCommand:
+      name: MovieUploadCommand
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/MovieUploadCommandPayload'
+
+    TranscodeCommand:
+      name: TranscodeCommand
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/TranscodeCommandPayload'
+
+    CatalogCodecsQuery:
+      name: CatalogCodecsQuery
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/CatalogCodecsQueryPayload'
+
+    CatalogCodecsReply:
+      name: CatalogCodecsReply
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/CatalogCodecsReplyPayload'
+
+    CatalogResolutionsQuery:
+      name: CatalogResolutionsQuery
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/CatalogResolutionsQueryPayload'
+
+    CatalogResolutionsReply:
+      name: CatalogResolutionsReply
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/CatalogResolutionsReplyPayload'
+
+    CatalogErrorReply:
+      name: CatalogErrorReply
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/ErrorPayload'
+
+  schemas:
+    ErrorPayload:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+      properties:
+        error:
+          type: string
+
+    MovieUploadCommandPayload:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+        - duration
+        - resolution
+        - codec
+      properties:
+        title:
+          type: string
+        duration:
+          type: integer
+        resolution:
+          type: string
+        codec:
+          type: string
+
+    TranscodeCommandPayload:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+        - duration
+        - resolution
+        - codec
+      properties:
+        title:
+          type: string
+        duration:
+          type: integer
+        resolution:
+          type: string
+        codec:
+          type: string
+
+    ReplyToField:
+      type: string
+
+    CatalogCodecsQueryPayload:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - reply_to
+      properties:
+        type:
+          type: string
+          enum:
+            - catalog_codecs
+        reply_to:
+          $ref: '#/components/schemas/ReplyToField'
+
+    CatalogCodecsReplyPayload:
+      type: object
+      additionalProperties: false
+      required:
+        - codecs
+      properties:
+        codecs:
+          type: array
+          items:
+            type: string
+
+    CatalogResolutionsQueryPayload:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - reply_to
+      properties:
+        type:
+          type: string
+          enum:
+            - catalog_resolutions
+        reply_to:
+          $ref: '#/components/schemas/ReplyToField'
+
+    ResolutionLadder:
+      type: array
+      items:
+        type: string
+
+    CatalogResolutionsReplyPayload:
+      type: object
+      additionalProperties: false
+      required:
+        - resolutions
+      properties:
+        resolutions:
+          type: object
+          additionalProperties: false
+          required:
+            - '4K'
+            - '1080p'
+            - '720p'
+            - '480p'
+          properties:
+            '4K':
+              $ref: '#/components/schemas/ResolutionLadder'
+            '1080p':
+              $ref: '#/components/schemas/ResolutionLadder'
+            '720p':
+              $ref: '#/components/schemas/ResolutionLadder'
+            '480p':
+              $ref: '#/components/schemas/ResolutionLadder'
+
+  x-services:
+    Catalog:
+      description: Upload router and format metadata provider.
+      operations:
+        - $ref: '#/operations/receiveMovieUpload'
+        - $ref: '#/operations/sendTranscodeCommand'
+        - $ref: '#/operations/receiveCatalogCodecsQuery'
+        - $ref: '#/operations/receiveCatalogResolutionsQuery'
+      x-actions:
+        - catalog-queries:
+            description: Answers codec and resolution queries forwarded by gateway.

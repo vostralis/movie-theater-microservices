@@ -23,7 +23,6 @@ def init_db():
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
         """)
-        
         conn.commit()
 
     print("[DB] Success")
@@ -35,7 +34,19 @@ def add_task(title: str, duration: int, resolution: str, codec: str) -> int:
             INSERT INTO tasks (title, duration, resolution, codec)
             VALUES (?, ?, ?, ?)
         """, (title, duration, resolution, codec))
-
         conn.commit()
 
         return cursor.lastrowid
+
+
+def get_task_by_movie_id(movie_id: int):
+    with get_connection() as conn:
+        return conn.execute(
+            "SELECT * FROM tasks WHERE id = ?",
+            (movie_id,),
+        ).fetchone()
+
+
+def list_tasks():
+    with get_connection() as conn:
+        return conn.execute("SELECT * FROM tasks ORDER BY id").fetchall()

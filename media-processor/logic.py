@@ -10,10 +10,12 @@ RESOLUTIONS = {
 SUPPORTED_CODECS = {'h264', 'h265', 'vp9', 'av1'}
 
 
-def _rejected(title: str, codec: str, reason: str) -> dict:
+def _rejected(title: str, duration: int, resolution: str, codec: str, reason: str) -> dict:
     return {
         'movie_id': None,
         'title': title,
+        'duration': duration,
+        'resolution': resolution,
         'status': 'REJECTED',
         'error_reason': reason,
         'codec': codec,
@@ -22,21 +24,33 @@ def _rejected(title: str, codec: str, reason: str) -> dict:
 
 
 def process_video_task(data: dict) -> dict:
-    title = data.get('title', 'Unknown')
-    duration = data.get('duration', 0)
-    resolution = data.get('resolution', '')
-    codec = str(data.get('codec', '')).lower()
+    raw_title = data.get('title')
+    title = raw_title if isinstance(raw_title, str) and raw_title else 'Unknown'
 
-    if not isinstance(duration, int) or duration <= 0:
+    raw_duration = data.get('duration', 0)
+    duration_is_valid = isinstance(raw_duration, int) and not isinstance(raw_duration, bool)
+    duration = raw_duration if duration_is_valid else 0
+
+    raw_resolution = data.get('resolution')
+    resolution = raw_resolution if isinstance(raw_resolution, str) else ''
+
+    raw_codec = data.get('codec')
+    codec = raw_codec.lower() if isinstance(raw_codec, str) else ''
+
+    if not duration_is_valid or duration <= 0:
         return _rejected(
             title,
+            duration,
+            resolution,
             codec,
-            f'Invalid duration {duration}: must be greater than 0',
+            f'Invalid duration {raw_duration}: must be greater than 0',
         )
 
     if resolution not in RESOLUTIONS:
         return _rejected(
             title,
+            duration,
+            resolution,
             codec,
             f"Unsupported resolution '{resolution}': minimum supported is 480p",
         )
@@ -45,6 +59,8 @@ def process_video_task(data: dict) -> dict:
         supported = ', '.join(sorted(SUPPORTED_CODECS))
         return _rejected(
             title,
+            duration,
+            resolution,
             codec,
             f"Unsupported codec '{codec}'. Supported codecs: {supported}",
         )
@@ -54,6 +70,8 @@ def process_video_task(data: dict) -> dict:
     return {
         'movie_id': movie_id,
         'title': title,
+        'duration': duration,
+        'resolution': resolution,
         'status': 'COMPLETED',
         'error_reason': None,
         'codec': codec,

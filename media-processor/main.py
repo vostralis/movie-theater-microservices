@@ -1,11 +1,35 @@
 import os, json, pika, sys
 
-from db import init_db
+from db import init_db, get_task_by_movie_id, list_tasks
 import logic
 
 RABBITMQ_HOST = os.getenv('RABBITMQ_HOST', 'localhost')
 RABBITMQ_USER = os.getenv('RABBITMQ_DEFAULT_USER', 'guest')
 RABBITMQ_PASS = os.getenv('RABBITMQ_DEFAULT_PASS', 'guest')
+
+QUEUE_TRANSCODE = 'movies.transcode'
+QUEUE_RESULTS = 'movies.results'
+QUEUE_REQUESTS = 'media.requests'
+
+
+def publish(ch, queue: str, payload: dict) -> None:
+    ch.queue_declare(queue=queue, durable=True)
+    ch.basic_publish(
+        exchange='',
+        routing_key=queue,
+        body=json.dumps(payload),
+        properties=pika.BasicProperties(delivery_mode=pika.DeliveryMode.Persistent)
+    )
+
+def task_summary(row) -> dict:
+    return {
+        'movie_id': row['id'],
+        'title': row['title'],
+        'duration': row['duration'],
+        'resolution': row['resolution'],
+        'codec': row['codec'],
+        'output_resolutions': logic.RESOLUTIONS.get(row['resolution'], []),
+    }
 
 
 def process_transcode_message(ch, method, properties, body):
@@ -30,13 +54,36 @@ def process_transcode_message(ch, method, properties, body):
             f"{result.get('error_reason')}"
         )
 
-    ch.queue_declare(queue='movies.results', durable=True)
-    ch.basic_publish(
-        exchange='',
-        routing_key='movies.results',
-        body=json.dumps(result),
-        properties=pika.BasicProperties(delivery_mode=pika.DeliveryMode.Persistent)
-    )
+    publish(ch, QUEUE_RESULTS, result)
+    ch.basic_ack(delivery_tag=method.delivery_tag)
+
+
+def process_media_request(ch, method, properties, body):
+    request = json.loads(body)
+    reply_to = request.get('reply_to')
+    request_type = request.get('type')
+
+    if request_type == 'task_list':
+        reply = {
+            'tasks': [task_summary(row) for row in list_tasks()],
+        }
+    elif request_type == 'task_status':
+        movie_id = request.get('movie_id')
+        row = get_task_by_movie_id(movie_id) if isinstance(movie_id, int) else None
+        reply = {
+            'found': row is not None,
+            'task': task_summary(row) if row else None,
+        }
+    else:
+        reply = {'error': f'Unknown request type: {request_type}'}
+
+    if reply_to:
+        ch.basic_publish(
+            exchange='',
+            routing_key=reply_to,
+            body=json.dumps(reply),
+            properties=pika.BasicProperties(delivery_mode=pika.DeliveryMode.Persistent)
+        )
 
     ch.basic_ack(delivery_tag=method.delivery_tag)
 
@@ -52,14 +99,21 @@ def main():
     connection = pika.BlockingConnection(parameters)
     channel = connection.channel()
 
-    channel.queue_declare(queue='movies.transcode', durable=True)
+    for queue in (QUEUE_TRANSCODE, QUEUE_RESULTS, QUEUE_REQUESTS):
+        channel.queue_declare(queue=queue, durable=True)
+
     channel.basic_qos(prefetch_count=1)
     channel.basic_consume(
-        queue='movies.transcode',
+        queue=QUEUE_TRANSCODE,
         on_message_callback=process_transcode_message
     )
-    
-    print("Service started. Waiting for tasks from 'movies.transcode'...")
+
+    channel.basic_consume(
+        queue=QUEUE_REQUESTS,
+        on_message_callback=process_media_request
+    )
+
+    print("Service started. Waiting for transcode tasks and media requests...")
 
     channel.start_consuming()
 
