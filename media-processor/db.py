@@ -1,6 +1,9 @@
 import os
 import sqlite3
 
+from opentelemetry.instrumentation.sqlite3 import SQLite3Instrumentor
+SQLite3Instrumentor().instrument()
+
 DB_PATH = os.getenv("DB_PATH", "transcoding_tasks.db")
 
 
@@ -13,7 +16,8 @@ def get_connection():
 
 def init_db():
     with get_connection() as conn:
-        conn.execute("""
+        cursor = conn.cursor()
+        cursor.execute("""
             CREATE TABLE IF NOT EXISTS tasks (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 title TEXT NOT NULL,
@@ -30,18 +34,19 @@ def init_db():
 
 def add_task(title: str, duration: int, resolution: str, codec: str) -> int:
     with get_connection() as conn:
-        cursor = conn.execute("""
+        cursor = conn.cursor()
+        cursor.execute("""
             INSERT INTO tasks (title, duration, resolution, codec)
             VALUES (?, ?, ?, ?)
         """, (title, duration, resolution, codec))
         conn.commit()
-
         return cursor.lastrowid
 
 
 def get_task_by_movie_id(movie_id: int):
     with get_connection() as conn:
-        return conn.execute(
+        cursor = conn.cursor()
+        return cursor.execute(
             "SELECT * FROM tasks WHERE id = ?",
             (movie_id,),
         ).fetchone()
@@ -49,4 +54,5 @@ def get_task_by_movie_id(movie_id: int):
 
 def list_tasks():
     with get_connection() as conn:
-        return conn.execute("SELECT * FROM tasks ORDER BY id").fetchall()
+        cursor = conn.cursor()
+        return cursor.execute("SELECT * FROM tasks ORDER BY id").fetchall()

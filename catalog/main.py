@@ -1,5 +1,7 @@
 import os, json, pika, sys
 
+from opentelemetry.instrumentation.pika import PikaInstrumentor
+
 RABBITMQ_HOST = os.getenv('RABBITMQ_HOST', 'localhost')
 RABBITMQ_USER = os.getenv('RABBITMQ_DEFAULT_USER', 'guest')
 RABBITMQ_PASS = os.getenv('RABBITMQ_DEFAULT_PASS', 'guest')
@@ -77,6 +79,7 @@ def main():
 
     connection = pika.BlockingConnection(parameters)
     channel = connection.channel()
+    PikaInstrumentor.instrument_channel(channel)
 
     for queue in (QUEUE_UPLOAD, QUEUE_TRANSCODE, QUEUE_REQUESTS):
         channel.queue_declare(queue=queue, durable=True)

@@ -1,6 +1,7 @@
 import json, os, pika, time
 from flask import Flask, jsonify, request
 
+from opentelemetry.instrumentation.pika import PikaInstrumentor
 
 app = Flask(__name__)
 
@@ -29,6 +30,7 @@ def publish(queue: str, payload: dict) -> None:
     connection = get_connection()
     try:
         channel = connection.channel()
+        PikaInstrumentor.instrument_channel(channel)
         channel.queue_declare(queue=queue, durable=True)
         channel.basic_publish(
             exchange='',
@@ -46,6 +48,7 @@ def rpc(request_queue: str, payload: dict, timeout: int = RPC_TIMEOUT):
 
     try:
         channel = connection.channel()
+        PikaInstrumentor.instrument_channel(channel)
         channel.queue_declare(queue=request_queue, durable=True)
 
         reply_queue = channel.queue_declare(queue='', exclusive=True).method.queue
